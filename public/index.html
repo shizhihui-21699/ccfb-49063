@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dubline QC · 多语种配音时间轴校对</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="2" y="6" width="36" height="28" rx="7" fill="#2f6fed"/>
+        <path d="M10 20h4l3-7 5 14 3-7h5" fill="none" stroke="#fff" stroke-width="2.4"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="brand-text">
+        <h1>Dubline QC <span>配音时间轴校对</span></h1>
+        <p>Ruby WEBrick 后端 · 原生 JavaScript 时间轴 · 多语种口型/换气/衔接校验</p>
+      </div>
+    </div>
+    <div class="project-meta" id="projectMeta"></div>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnLoadMedia" type="button">载入本地画面</button>
+      <input type="file" id="mediaFile" accept="video/*,audio/*" hidden>
+      <button class="btn ghost danger-ghost" id="btnReset" type="button" title="清空当前修改并恢复内置演示数据">重置演示数据</button>
+    </div>
+  </header>
+
+  <div class="media-bar" id="mediaBar" hidden>
+    <video id="mediaPlayer" controls playsinline></video>
+    <div class="media-info">
+      <div class="media-name" id="mediaName"></div>
+      <div class="media-time"><span id="mediaTime">00:00.0</span> / <span id="mediaDur">--:--</span></div>
+      <div class="media-hint">点击时间轴或台词块可跳转画面；播放头随播放移动</div>
+    </div>
+    <button class="btn icon" id="btnMediaClose" type="button" title="移除媒体">✕</button>
+  </div>
+
+  <nav class="tabsbar">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-view="overview" role="tab">📊 总览</button>
+      <button class="tab" data-view="timeline" role="tab">🎬 时间轴校对</button>
+      <button class="tab" data-view="takes" role="tab">🎙️ 补录衔接</button>
+    </div>
+    <div class="lang-switch" id="langSwitch" role="group" aria-label="当前校对语言"></div>
+  </nav>
+
+  <main class="main">
+    <section class="view" id="view-overview"></section>
+
+    <section class="view" id="view-timeline" hidden>
+      <div class="timeline-toolbar card">
+        <div class="zoom-control">
+          <span class="tool-label">缩放</span>
+          <input type="range" id="zoomRange" min="24" max="150" value="64" aria-label="时间轴缩放">
+          <span class="zoom-value" id="zoomValue">64 px/s</span>
+        </div>
+        <div class="legend">
+          <span><i class="swatch sw-window"></i>口型窗口</span>
+          <span><i class="swatch sw-need"></i>译文需求时长</span>
+          <span><i class="swatch sw-music"></i>压混音乐段</span>
+          <span><i class="swatch sw-beat"></i>锁定重拍</span>
+          <span class="legend-status"><i class="dot st-ok"></i>可容纳</span>
+          <span class="legend-status"><i class="dot st-tight"></i>偏紧</span>
+          <span class="legend-status"><i class="dot st-overflow"></i>塞不进</span>
+        </div>
+      </div>
+
+      <div class="timeline-scroll card" id="timelineScroll">
+        <div class="timeline-inner" id="timelineInner">
+          <div class="ruler" id="ruler"></div>
+          <div class="lane music-lane" id="musicLane"></div>
+          <div class="lane cue-lane" id="cueLane"></div>
+          <div class="playhead" id="playhead"><span class="playhead-tag" id="playheadTag"></span></div>
+        </div>
+      </div>
+
+      <div class="cue-list-head">
+        <h2>台词清单 <span class="muted">点击任意台词 / 语言标签进入校对决策</span></h2>
+      </div>
+      <div class="cue-list" id="cueList"></div>
+    </section>
+
+    <section class="view" id="view-takes" hidden>
+      <div id="takesAlerts"></div>
+      <div class="takes-grid">
+        <div class="card upload-card" id="uploadCard">
+          <h2>提交补录录音</h2>
+          <p class="muted">选择句子与语言后载入音频：页面用 Web Audio 本地分析时长、峰值、RMS 与波形（音频不会上传）；响度/语速可按棚内 DAW 读数修正后提交，后端立即与前后已录句做衔接比对。</p>
+          <form id="takeForm" class="take-form">
+            <div class="form-row">
+              <label>台词
+                <select id="tfCue" required></select>
+              </label>
+              <label>语言
+                <select id="tfLang"></select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>演员 <input id="tfActor" type="text" placeholder="如：林岚"></label>
+              <label>条次说明 <input id="tfLabel" type="text" placeholder="如：压缩稿补录第 2 条"></label>
+            </div>
+            <div class="dropzone" id="dropzone" tabindex="0">
+              <input type="file" id="tfAudio" accept="audio/*" hidden>
+              <div class="dz-inner">
+                <strong id="dzTitle">点击选择或拖入音频文件（wav / m4a / mp3）</strong>
+                <span id="dzSub" class="muted">分析仅在本机浏览器完成</span>
+              </div>
+              <canvas id="uploadWave" class="wave-canvas" hidden></canvas>
+            </div>
+            <div class="form-row metrics-row">
+              <label>时长 ms <input id="tfDuration" type="number" min="0" step="1"></label>
+              <label>响度 LUFS <input id="tfLufs" type="number" step="0.1" placeholder="DAW 积分响度"></label>
+              <label>峰值 dB <input id="tfPeak" type="number" step="0.1"></label>
+              <label>语速 单位/s <input id="tfPace" type="number" step="0.01"></label>
+            </div>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">提交并生成衔接报告</button>
+              <button class="btn ghost" type="button" id="btnDemoTake">填入「校正补录」示例</button>
+            </div>
+            <p class="form-error" id="takeFormError" hidden></p>
+          </form>
+        </div>
+        <div class="takes-list-col">
+          <h2>各句录音与衔接校验</h2>
+          <div id="takesList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="drawer" id="drawer" hidden aria-label="台词校对详情">
+    <div class="drawer-panel" role="dialog" aria-modal="false">
+      <div class="drawer-head">
+        <div>
+          <h2 id="drawerTitle">台词校对</h2>
+          <div class="drawer-sub" id="drawerSub"></div>
+        </div>
+        <button class="btn icon" id="drawerClose" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

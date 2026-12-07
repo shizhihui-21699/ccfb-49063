@@ -16,3 +16,6 @@ node_modules/
 __pycache__/
 .venv/
 venv/
+
+# Dubline QC 运行时数据（首次启动自动从 lib/dubline/seed.rb 生成）
+/data/
